@@ -3,7 +3,7 @@ import type { Lane } from "./types";
 export const money = (amount: number | null | undefined) => (amount == null ? "—" : `£${amount.toFixed(2)}`);
 
 // Team colours: each supermarket's "livery" on the track.
-const TEAM_COLOURS: Record<string, string> = { tesco: "#2f86ff", sainsburys: "#ff8a1f", asda: "#7ed321" };
+const TEAM_COLOURS: Record<string, string> = { tesco: "#2f86ff", sainsburys: "#ff8a1f", asda: "#7ed321", aldi: "#19c3d6", morrisons: "#f5c400" };
 export const teamColour = (storeKey: string) => TEAM_COLOURS[storeKey] ?? "#9aa4b2";
 
 /**

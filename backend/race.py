@@ -23,15 +23,22 @@ from stores import DEFAULT_STORES, STORES
 DEFAULT_ITEMS = ["semi skimmed milk 4 pints", "white sliced bread 800g", "free range eggs 6"]
 
 
-async def run_race(items: list[str], store_keys: list[str], on_update) -> list[StoreRun]:
-    """Run every store's agent concurrently. Returns the runs in the order they FINISHED (fastest first)."""
+async def run_race(
+    items: list[str], store_keys: list[str], on_update, postcode: str | None = None, on_finished=None
+) -> list[StoreRun]:
+    """Run every store's agent concurrently. Returns the runs in the order they FINISHED (fastest first).
+
+    `on_finished(run)` is called the moment ONE store ends (so an alert can fire while the others still race).
+    """
     client = AsyncClient()
     finished: list[StoreRun] = []
 
     async def one_store(key: str) -> None:
         # run_store never raises, so one store failing cannot cancel the others.
-        run = await run_store(client, STORES[key], items, on_update)
+        run = await run_store(client, STORES[key], items, on_update, postcode)
         finished.append(run)
+        if on_finished is not None:
+            on_finished(run)
 
     # gather() starts all the coroutines together and waits until every one of them is done.
     await asyncio.gather(*(one_store(key) for key in store_keys))
@@ -133,6 +140,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Race supermarket price agents.")
     parser.add_argument("--items", nargs="+", default=DEFAULT_ITEMS, help="shopping list lines")
     parser.add_argument("--stores", nargs="+", default=DEFAULT_STORES, choices=list(STORES), help="stores to race")
+    parser.add_argument("--postcode", default=None, help="your UK postcode: lets agents read the delivery charge there")
     parser.add_argument("--loyalty", action="store_true", help="rank by loyalty-card prices instead of standard")
     args = parser.parse_args()
 
@@ -143,7 +151,7 @@ def main() -> int:
     async def go() -> list[StoreRun]:
         await report_free_slots(AsyncClient(), len(args.stores))
         print(f"Racing {', '.join(args.stores)} on {len(args.items)} items...\n", flush=True)
-        return await run_race(args.items, args.stores, print_update)
+        return await run_race(args.items, args.stores, print_update, args.postcode)
 
     runs = asyncio.run(go())
     print_leaderboard(build_leaderboard(runs, args.items, "loyalty" if args.loyalty else "standard"))

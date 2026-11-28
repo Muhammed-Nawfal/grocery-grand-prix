@@ -1,5 +1,6 @@
-hai-agents>=1.4.0
+hai-agents[cli,shell]>=1.7.0  # shell extra = the local bridge that drives the user's own Chrome (basket build)
 pydantic>=2
 python-dotenv
+httpx  # outgoing calls: incident.io alerts and ElevenLabs speech-to-text
 fastapi
 uvicorn[standard]

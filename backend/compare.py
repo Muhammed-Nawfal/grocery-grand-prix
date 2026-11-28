@@ -118,6 +118,10 @@ class StoreEntry(BaseModel):
     shelf_total_gbp: float | None = None  # what you would actually pay for the items (no size scaling)
     items_total_gbp: float | None = None  # items after scaling to the requested sizes
     delivery_fee_gbp: float | None = None
+    delivery_note: str | None = None  # e.g. "£1 to £6 depending on the slot"
+    small_basket_charge_gbp: float | None = None  # extra charge on small baskets, if the store has one
+    small_basket_threshold_gbp: float | None = None
+    small_basket_charge_applied_gbp: float = 0.0  # the part of that charge actually included in the totals
     minimum_spend_gbp: float | None = None
     total_gbp: float | None = None  # items_total + delivery fee (if known): the standard total
     loyalty_total_gbp: float | None = None  # same, using loyalty prices where shown
@@ -125,6 +129,7 @@ class StoreEntry(BaseModel):
     flags: list[str] = Field(default_factory=list)
     watch_url: str | None = None
     seconds: float = 0.0
+    estimated: bool = False  # prices came from the search fallback, not the store's own page: they never beat verified ones
 
 
 class Leaderboard(BaseModel):
@@ -149,7 +154,8 @@ def build_leaderboard(runs: list[StoreRun], items: list[str], rank_by: str = "st
 
     def sort_key(entry: StoreEntry) -> tuple:
         total = entry.loyalty_total_gbp if rank_by == "loyalty" else entry.total_gbp
-        return (0 if entry.complete else 1, total)  # full baskets first, then cheapest
+        # Verified stores first. Estimated ones (search fallback) only rank below them, however cheap.
+        return (1 if entry.estimated else 0, 0 if entry.complete else 1, total)
 
     ranked.sort(key=sort_key)  # sort() is stable: equal totals keep finish order
     for position, entry in enumerate(ranked, 1):
@@ -184,20 +190,34 @@ def _build_entry(run: StoreRun, items: list[str]) -> StoreEntry:
         entry.flags.append(f"FAILED: {run.error or 'no result'}")
     if run.result is None or run.status != "done":
         return entry
+    if run.fallback:
+        entry.estimated = True
+        entry.flags.append(
+            f"ESTIMATED: {run.store_name}'s site blocked the browser {run.attempts} times, so these prices come from "
+            f"search results for its official site and were not read on the store's page. Check at the basket step."
+        )
 
     entry.items = [_build_item_line(requested, found) for requested, found in _match_items(run.result.items, items)]
     entry.items_found = sum(line.available for line in entry.items)
     entry.complete = entry.items_found == len(items)
     entry.delivery_fee_gbp = run.result.delivery_fee_gbp
+    entry.delivery_note = run.result.delivery_note
+    entry.small_basket_charge_gbp = run.result.small_basket_charge_gbp
+    entry.small_basket_threshold_gbp = run.result.small_basket_threshold_gbp
     entry.minimum_spend_gbp = run.result.minimum_spend_gbp
     entry.has_loyalty_prices = any(line.loyalty_price_gbp is not None for line in entry.items if line.available)
 
     found = [line for line in entry.items if line.available]
     entry.shelf_total_gbp = round(sum(line.price_gbp for line in found), 2)
     entry.items_total_gbp = round(sum(line.adjusted_price_gbp for line in found), 2)
-    delivery = entry.delivery_fee_gbp or 0.0
-    entry.total_gbp = round(entry.items_total_gbp + delivery, 2)
-    entry.loyalty_total_gbp = round(sum(line.adjusted_loyalty_price_gbp for line in found) + delivery, 2)
+    # The small-basket charge applies when the basket is under the store's threshold. If the store did not say where
+    # the threshold is, we include the charge (a short shopping list is nearly always a "small" basket) and say so.
+    charge, threshold = entry.small_basket_charge_gbp, entry.small_basket_threshold_gbp
+    if charge is not None and (threshold is None or entry.items_total_gbp < threshold):
+        entry.small_basket_charge_applied_gbp = charge
+    extras = (entry.delivery_fee_gbp or 0.0) + entry.small_basket_charge_applied_gbp
+    entry.total_gbp = round(entry.items_total_gbp + extras, 2)
+    entry.loyalty_total_gbp = round(sum(line.adjusted_loyalty_price_gbp for line in found) + extras, 2)
 
     if entry.items_found == 0:
         entry.flags.append("no requested item could be bought here, so this store is not ranked")
@@ -205,6 +225,11 @@ def _build_entry(run: StoreRun, items: list[str]) -> StoreEntry:
         entry.flags.append(f"INCOMPLETE: only {entry.items_found} of {len(items)} items priced, total excludes the rest")
     if entry.delivery_fee_gbp is None:
         entry.flags.append("delivery fee not shown without logging in, so not included")
+    elif entry.delivery_note:
+        entry.flags.append(f"delivery £{entry.delivery_fee_gbp:.2f} is the cheapest slot shown ({entry.delivery_note})")
+    if entry.small_basket_charge_applied_gbp:
+        where = f" (baskets under £{threshold:.2f})" if threshold is not None else ""
+        entry.flags.append(f"includes a £{entry.small_basket_charge_applied_gbp:.2f} small-basket charge{where}")
     if entry.minimum_spend_gbp is not None and entry.items_total_gbp < entry.minimum_spend_gbp:
         entry.flags.append(f"below the £{entry.minimum_spend_gbp:.2f} minimum spend (basket £{entry.items_total_gbp:.2f})")
     return entry
@@ -278,7 +303,8 @@ def _build_item_line(requested: str, item: ItemResult | None) -> ItemLine:
 def _mark_cheapest_items(ranked: list[StoreEntry], item_count: int, rank_by: str) -> None:
     """For each requested item, mark the store line(s) with the lowest comparable price."""
     for index in range(item_count):
-        lines = [e.items[index] for e in ranked if len(e.items) > index and e.items[index].available]
+        # Estimated stores (search fallback) are left out: an unverified price must not earn a "cheapest" star.
+        lines = [e.items[index] for e in ranked if not e.estimated and len(e.items) > index and e.items[index].available]
         if not lines:
             continue
         cheapest = min(_price_for(line, rank_by) for line in lines)
@@ -299,9 +325,12 @@ def _headline(ranked: list[StoreEntry], rank_by: str) -> tuple[StoreEntry | None
     suffix = f" with {winner.loyalty_scheme}" if rank_by == "loyalty" and winner.loyalty_scheme else ""
     price = f"£{total_of(winner):.2f}{suffix}"
 
+    if winner.estimated:
+        caveat = " ESTIMATED from search results, not read on the store's own page."
+        return winner, None, f"{winner.store_name} looks cheapest at {price}.{caveat}"
     if not winner.complete:
         return winner, None, f"No store found every item. {winner.store_name} is closest ({winner.items_found} of {winner.items_requested} items, {price})."
-    rivals = [e for e in ranked[1:] if e.complete]
+    rivals = [e for e in ranked[1:] if e.complete and not e.estimated]  # only compare with prices read on the store's page
     if not rivals:
         return winner, None, f"{winner.store_name} wins at {price}: the only store with a full basket."
     runner_up = rivals[0]

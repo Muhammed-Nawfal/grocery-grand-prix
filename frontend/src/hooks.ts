@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getConfig, getLatestRace, startRace, stopRace } from "./api";
+import { decideBasket, getConfig, getLatestRace, startBasket, startRace, stopBasket, stopRace } from "./api";
 import type { Config, RaceSnapshot, RankBy } from "./types";
 
 export type Connection = "idle" | "live" | "reconnecting";
@@ -54,17 +54,18 @@ export function useRace() {
         if (!latest) return;
         setSnapshot(latest);
         setClockOffset(latest.server_time - Date.now() / 1000);
-        if (latest.phase === "running") watch(latest.id);
+        const basketActive = ["pending", "running", "awaiting_approval"].includes(latest.basket?.status ?? "");
+        if (latest.phase === "running" || basketActive) watch(latest.id);
       })
       .catch(() => undefined);
     return closeStream;
   }, [watch, closeStream]);
 
   const start = useCallback(
-    async (items: string[], stores: string[], rankBy: RankBy) => {
+    async (items: string[], stores: string[], rankBy: RankBy, postcode?: string) => {
       setError(null);
       try {
-        const { id } = await startRace({ items, stores, rank_by: rankBy });
+        const { id } = await startRace({ items, stores, rank_by: rankBy, postcode: postcode?.trim() || undefined });
         setSnapshot(null);
         watch(id);
       } catch (err) {
@@ -83,7 +84,44 @@ export function useRace() {
     }
   }, [snapshot]);
 
-  return { config, snapshot, connection, error, clockOffset, running: snapshot?.phase === "running", start, stop };
+  // Phase 1: the pit stop. Building the basket re-opens the live stream, because the race stream closed when the race ended.
+  const buildBasket = useCallback(async () => {
+    if (!snapshot) return;
+    setError(null);
+    try {
+      await startBasket(snapshot.id);
+      watch(snapshot.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [snapshot, watch]);
+
+  const decide = useCallback(
+    async (approve: boolean) => {
+      if (!snapshot) return;
+      try {
+        await decideBasket(snapshot.id, approve);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [snapshot],
+  );
+
+  const stopBuilding = useCallback(async () => {
+    if (!snapshot) return;
+    try {
+      await stopBasket(snapshot.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [snapshot]);
+
+  const basketActive = ["pending", "running", "awaiting_approval"].includes(snapshot?.basket?.status ?? "");
+  return {
+    config, snapshot, connection, error, clockOffset, running: snapshot?.phase === "running", basketActive,
+    start, stop, buildBasket, decide, stopBuilding,
+  };
 }
 
 /** The current time in server seconds. Re-renders 4 times a second while `active`, so race clocks tick smoothly. */

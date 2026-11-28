@@ -3,28 +3,43 @@ import type { Leaderboard, StoreEntry } from "../types";
 
 const DELIVERY_FLAG = "delivery fee not shown";
 
-/** The cheapest three stores on a podium: 2nd, 1st, 3rd, with the winner in the middle. */
+/** Podium: P2, P1, P3 side by side, winner raised in the middle. */
 function Podium({ ranked, loyalty }: { ranked: StoreEntry[]; loyalty: boolean }) {
   const top = ranked.slice(0, 3);
   const order = [top[1], top[0], top[2]].filter((e): e is StoreEntry => Boolean(e));
-  const heights: Record<number, string> = { 1: "h-32", 2: "h-24", 3: "h-16" };
+  const winnerTotal = loyalty ? top[0]?.loyalty_total_gbp : top[0]?.total_gbp;
   return (
-    <ol className="mx-auto flex max-w-xl items-end justify-center gap-2 sm:gap-3" aria-label="Podium">
+    <ol className="grid grid-cols-3 items-end gap-3" aria-label="Podium">
       {order.map((entry) => {
         const total = loyalty ? entry.loyalty_total_gbp : entry.total_gbp;
         const first = entry.rank === 1;
+        const gap = !first && total != null && winnerTotal != null ? total - winnerTotal : null;
         return (
-          <li key={entry.store_key} className="flex flex-1 flex-col items-center">
-            <div className="mb-1 text-center">
-              <div className="display text-base leading-tight sm:text-lg">{entry.store_name}</div>
-              <div className={`num font-bold ${first ? "text-2xl text-flag" : "text-lg"}`}>{money(total)}</div>
+          <li
+            key={entry.store_key}
+            className={`relative overflow-hidden rounded-2xl border bg-pit p-3 sm:p-4 ${first ? "border-go/50 pb-6 pt-6 shadow-lg shadow-go/10 sm:pt-8" : "border-edge"}`}
+          >
+            {first && (
+              <span className="absolute left-1/2 top-0 -translate-x-1/2 rounded-b-md bg-go px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-black">
+                Race winner
+              </span>
+            )}
+            <div className="flex items-start justify-between">
+              <span className={`display text-lg ${first ? "text-go" : "text-muted"}`}>P{entry.rank}</span>
+              {first && entry.items_total_gbp != null && ranked[1] && (
+                <span className="rounded bg-go/15 px-1.5 py-0.5 text-[10px] font-bold text-go">
+                  Saved {money(Math.max(0, (loyalty ? ranked[1].loyalty_total_gbp : ranked[1].total_gbp) ?? 0) - (total ?? 0))}
+                </span>
+              )}
+              {gap != null && <span className="num text-[10px] text-muted">+{money(gap)}</span>}
             </div>
-            <div
-              className={`flex w-full items-start justify-center rounded-t-lg border-t-4 bg-pit-2 pt-2 ${heights[entry.rank ?? 3]}`}
-              style={{ borderColor: teamColour(entry.store_key) }}
-            >
-              <span className={`display text-3xl ${first ? "text-flag" : "text-muted"}`}>{entry.rank}</span>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="display flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm text-black" style={{ background: teamColour(entry.store_key) }}>
+                {entry.store_name[0]}
+              </span>
+              <span className="truncate text-sm font-semibold">{entry.store_name}</span>
             </div>
+            <div className={`num mt-2 font-black italic ${first ? "text-3xl text-go" : "text-2xl"}`}>{money(total)}</div>
           </li>
         );
       })}
@@ -32,89 +47,80 @@ function Podium({ ranked, loyalty }: { ranked: StoreEntry[]; loyalty: boolean })
   );
 }
 
-function StandingsTable({ board, loyalty }: { board: Leaderboard; loyalty: boolean }) {
-  const showLoyaltyColumn = board.entries.some((e) => e.has_loyalty_prices);
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wide text-muted">
-          <tr>
-            <th className="px-2 py-2 sm:px-3">Pos</th>
-            <th className="px-2 py-2 sm:px-3">Store</th>
-            <th className="px-2 py-2 sm:px-3">Items</th>
-            <th className="px-2 py-2 text-right sm:px-3">Total</th>
-            {showLoyaltyColumn && <th className="px-2 py-2 text-right sm:px-3">With card</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-edge">
-          {board.entries.map((entry) => {
-            const ranked = entry.rank !== null;
-            return (
-              <tr key={entry.store_key} className={ranked ? "" : "bg-f1/10"}>
-                <td className="display px-2 py-2.5 text-lg sm:px-3">{entry.rank ?? "–"}</td>
-                <td className="px-2 py-2.5 sm:px-3">
-                  <span className="mr-2 inline-block h-3 w-1.5 rounded align-middle" style={{ background: teamColour(entry.store_key) }} />
-                  <span className="font-semibold">{entry.store_name}</span>
-                  {!ranked && <div className="text-xs font-bold uppercase text-red-300">not ranked ({entry.run_status})</div>}
-                </td>
-                <td className="num px-2 py-2.5 sm:px-3">
-                  {ranked ? `${entry.items_found}/${entry.items_requested}` : "–"}
-                  {ranked && !entry.complete && <div className="text-xs text-flag">incomplete</div>}
-                </td>
-                <td className={`num px-2 py-2.5 text-right font-bold sm:px-3 ${ranked && !loyalty ? "text-white" : "text-muted"}`}>{money(entry.total_gbp)}</td>
-                {showLoyaltyColumn && (
-                  <td className={`num px-2 py-2.5 text-right font-bold sm:px-3 ${loyalty ? "text-white" : "text-muted"}`}>
-                    {entry.has_loyalty_prices ? `${money(entry.loyalty_total_gbp)}` : "–"}
-                    {entry.has_loyalty_prices && entry.loyalty_scheme && <span className="ml-1 text-xs font-normal text-muted">{entry.loyalty_scheme}</span>}
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Item-by-item prices, with the cheapest in green. */
-function ItemBreakdown({ board }: { board: Leaderboard }) {
-  const ranked = board.entries.filter((e) => e.rank !== null);
+/** Item-by-item prices: stores as columns, cheapest highlighted, delivery and total rows underneath. */
+function ItemBreakdown({ board, loyalty }: { board: Leaderboard; loyalty: boolean }) {
+  const stores = board.entries;
+  const ranked = stores.filter((e) => e.rank !== null);
   if (ranked.length === 0) return null;
+  const cheapestTotal = ranked[0];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wide text-muted">
-          <tr>
-            <th className="px-2 py-2 sm:px-3">Item</th>
-            {ranked.map((e) => (
-              <th key={e.store_key} className="px-2 py-2 text-right sm:px-3">{e.store_name}</th>
+    <section aria-label="Item-by-item comparison" className="overflow-hidden rounded-2xl border border-edge bg-pit">
+      <div className="flex items-start justify-between gap-3 border-b border-edge px-4 py-3">
+        <div>
+          <h2 className="font-bold">Item-by-item comparison</h2>
+          <p className="text-xs text-muted">Prices adjusted to equivalent pack sizes.</p>
+        </div>
+        <span className="flex items-center gap-1.5 text-xs text-muted"><span className="h-2 w-2 rounded-full bg-go" /> Cheapest price</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-[10px] uppercase tracking-widest text-muted">
+            <tr>
+              <th className="px-4 py-3">Item</th>
+              {stores.map((e) => (
+                <th key={e.store_key} className="px-3 py-3 text-center">
+                  <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: teamColour(e.store_key) }} />
+                  {e.store_name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-edge">
+            {board.items_requested.map((requested, index) => (
+              <tr key={requested}>
+                <td className="px-4 py-3">{requested}</td>
+                {stores.map((entry) => {
+                  const line = entry.items[index];
+                  if (entry.rank === null && !line?.available) return <td key={entry.store_key} className="px-3 py-3 text-center text-xs text-muted">–</td>;
+                  if (!line?.available)
+                    return (
+                      <td key={entry.store_key} className="px-3 py-3 text-center">
+                        <span className="rounded bg-pit-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted">Out of stock</span>
+                      </td>
+                    );
+                  const price = loyalty && line.adjusted_loyalty_price_gbp != null ? line.adjusted_loyalty_price_gbp : line.adjusted_price_gbp;
+                  return (
+                    <td key={entry.store_key} className={`px-3 py-3 text-center ${line.is_cheapest ? "bg-go/10" : ""}`}>
+                      <div className={`num text-base font-extrabold italic ${line.is_cheapest ? "text-go" : ""}`}>{money(price)}</div>
+                      {line.is_cheapest && <span className="mt-1 inline-block rounded bg-purple-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">Cheapest</span>}
+                      {line.product_name && <div className="mx-auto mt-0.5 hidden max-w-[150px] truncate text-[11px] text-muted lg:block" title={line.product_name}>{line.product_name}</div>}
+                    </td>
+                  );
+                })}
+              </tr>
             ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-edge">
-          {board.items_requested.map((requested, index) => (
-            <tr key={requested}>
-              <td className="px-2 py-2.5 sm:px-3">{requested}</td>
-              {ranked.map((entry) => {
-                const line = entry.items[index];
-                if (!line?.available) return <td key={entry.store_key} className="px-2 py-2.5 text-right text-muted sm:px-3">not found</td>;
+            <tr className="text-muted">
+              <td className="px-4 py-3">Delivery fee</td>
+              {stores.map((e) => (
+                <td key={e.store_key} className="num px-3 py-3 text-center">{e.rank === null ? "–" : e.delivery_fee_gbp == null ? "n/a" : money(e.delivery_fee_gbp)}</td>
+              ))}
+            </tr>
+            <tr className="bg-black/30 font-bold">
+              <td className="px-4 py-4 text-[10px] uppercase tracking-widest">Basket total</td>
+              {stores.map((e) => {
+                const total = loyalty ? e.loyalty_total_gbp : e.total_gbp;
                 return (
-                  <td key={entry.store_key} className="px-2 py-2.5 text-right sm:px-3">
-                    <div className={`num font-semibold ${line.is_cheapest ? "text-go" : ""}`}>
-                      {line.is_cheapest && <span aria-label="cheapest">★ </span>}
-                      {money(line.adjusted_price_gbp)}
-                    </div>
-                    {/* The product name is a nice-to-have: hidden on phones, where there is no room. */}
-                    {line.product_name && <div className="ml-auto hidden max-w-[220px] truncate text-xs text-muted sm:block" title={line.product_name}>{line.product_name}</div>}
+                  <td key={e.store_key} className={`num px-3 py-4 text-center text-lg font-black italic ${e === cheapestTotal ? "bg-go/10 text-go" : ""}`}>
+                    {e.rank === null ? <span className="text-xs font-bold not-italic text-red-300">Not ranked ({e.run_status})</span> : money(total)}
+                    {e.rank !== null && !e.complete && <div className="text-[10px] font-normal not-italic text-flag">incomplete</div>}
                   </td>
                 );
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -130,7 +136,7 @@ function Flags({ board }: { board: Leaderboard }) {
   if (deliveryUnknown) notes.push("Delivery fees aren't visible without logging in, so totals are items only.");
   if (notes.length === 0) return null;
   return (
-    <ul className="space-y-1 px-3 pb-3 text-xs text-muted">
+    <ul className="space-y-1 text-xs text-muted">
       {notes.map((note) => (
         <li key={note} className={note.includes("RED FLAG") ? "text-red-300" : ""}>⚑ {note}</li>
       ))}
@@ -138,25 +144,22 @@ function Flags({ board }: { board: Leaderboard }) {
   );
 }
 
-export function Results({ board }: { board: Leaderboard }) {
+/** The left column of the Results page. The pit stop panel sits beside it (see App.tsx). */
+export function Results({ board, raceSeconds }: { board: Leaderboard; raceSeconds: number | null }) {
   const loyalty = board.rank_by === "loyalty";
   const ranked = board.entries.filter((e) => e.rank !== null);
   return (
-    <section aria-label="Results" className="overflow-hidden rounded-2xl border border-edge bg-pit">
-      <div className="border-b border-edge px-4 py-3">
-        <h2 className="display text-sm tracking-widest text-muted">Results</h2>
-        <p className="display mt-1 text-xl leading-snug sm:text-2xl" aria-live="polite">{board.headline}</p>
+    <div className="space-y-5">
+      <div>
+        <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-go">
+          ✓ Race complete{raceSeconds != null ? ` in ${Math.floor(raceSeconds / 60)}:${String(Math.floor(raceSeconds % 60)).padStart(2, "0")}` : ""}
+        </p>
+        <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Results &amp; pit stop</h1>
+        <p className="mt-1 text-sm text-muted" aria-live="polite">{board.headline}</p>
       </div>
-      {ranked.length > 0 && (
-        <div className="border-b border-edge bg-gradient-to-b from-pit-2/60 to-transparent px-4 pb-0 pt-5">
-          <Podium ranked={ranked} loyalty={loyalty} />
-        </div>
-      )}
-      <StandingsTable board={board} loyalty={loyalty} />
-      <div className="border-t border-edge">
-        <ItemBreakdown board={board} />
-      </div>
+      {ranked.length > 0 && <Podium ranked={ranked} loyalty={loyalty} />}
+      <ItemBreakdown board={board} loyalty={loyalty} />
       <Flags board={board} />
-    </section>
+    </div>
   );
 }

@@ -54,6 +54,17 @@ class StoreResult(BaseModel):
     delivery_fee_gbp: float | None = Field(
         default=None, description="Delivery fee in pounds ONLY if visible without logging in, otherwise null"
     )
+    delivery_note: str | None = Field(
+        default=None,
+        description="One short sentence on the delivery charge you read, e.g. '£1 to £6 depending on the slot'. Null if none seen",
+    )
+    small_basket_charge_gbp: float | None = Field(
+        default=None,
+        description="Extra charge in pounds the site adds to SMALL baskets (a 'minimum basket charge'), if it says so. Else null",
+    )
+    small_basket_threshold_gbp: float | None = Field(
+        default=None, description="The basket value in pounds below which that small-basket charge applies, if stated. Else null"
+    )
     minimum_spend_gbp: float | None = Field(
         default=None, description="Minimum basket spend in pounds ONLY if visible without logging in, otherwise null"
     )

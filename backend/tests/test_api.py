@@ -173,12 +173,12 @@ def test_simulated_race_runs_end_to_end_with_real_and_made_up_items(monkeypatch)
     default = asyncio.run(flow(ITEMS))
     assert default["leaderboard"]["headline"] == "Sainsbury's wins at £4.39, 1p cheaper than Asda."
     assert {lane["store_key"]: lane["status"] for lane in default["lanes"]} == {
-        "tesco": "blocked", "sainsburys": "done", "asda": "done"}
+        "sainsburys": "done", "asda": "done", "morrisons": "done"}  # Tesco is no longer a default store
 
     main.races.clear()
     custom = asyncio.run(flow(["baked beans 400g", "cola 2l"]))
     ranked = [e for e in custom["leaderboard"]["entries"] if e["rank"]]
-    assert len(ranked) == 2 and all(e["complete"] and e["items_found"] == 2 for e in ranked)
+    assert len(ranked) == 3 and all(e["complete"] and e["items_found"] == 2 for e in ranked)
 
 
 def test_config_and_unknown_race(fake_h):
@@ -188,6 +188,41 @@ def test_config_and_unknown_race(fake_h):
 
     config, missing, missing_stream = asyncio.run(flow())
     body = config.json()
-    assert [s["key"] for s in body["stores"]] == ["tesco", "sainsburys", "asda"]
+    assert [s["key"] for s in body["stores"]] == ["tesco", "sainsburys", "asda", "aldi", "morrisons"]
     assert body["default_items"] and body["max_items"] == main.MAX_ITEMS and body["simulated"] is False
     assert missing.status_code == 404 and missing_stream.status_code == 404
+
+
+def test_block_explained_only_in_free_text_is_still_a_red_flag(monkeypatch):
+    """Real case: the agent said 'blocked by bot protection' in its free-text answer, but the structured notes came back empty."""
+    from types import SimpleNamespace
+
+    from schemas import StoreResult
+    from stores import STORES
+
+    explanation = "A captcha/bot-protection page blocked all access to Tesco; no prices could be viewed."
+    event = SimpleNamespace(tool_req=SimpleNamespace(tool_name="answer", args={"content": explanation}))
+
+    class Handle:
+        id = "fake"
+
+        async def get(self):
+            return SimpleNamespace(agent_view_url=None)
+
+        async def status(self):
+            return SimpleNamespace(steps=1)
+
+        async def cancel(self):
+            pass
+
+        async def wait_for_completion(self):
+            empty = StoreResult(store="Tesco", items=[], notes=None)  # what H really returned
+            return SimpleNamespace(status="idle", outcome=None, answer=empty, events=[event], error=None, error_code=None)
+
+    class Client:
+        async def start_session(self, **kwargs):
+            return Handle()
+
+    run = asyncio.run(agents.run_store(Client(), STORES["tesco"], ["milk"]))
+    assert run.status == "blocked", run.status
+    assert "bot-protection" in run.error

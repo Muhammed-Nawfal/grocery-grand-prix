@@ -12,5 +12,8 @@ __pycache__/
 node_modules/
 dist/
 
+# Product memory (saved product pages per store): local data
+backend/data/
+
 # Local dev-server launch config (has machine-specific paths)
 .claude/
