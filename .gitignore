@@ -1,0 +1,16 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node (frontend, later)
+node_modules/
+dist/
+
+# Local dev-server launch config (has machine-specific paths)
+.claude/

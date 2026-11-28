@@ -1,0 +1,5 @@
+hai-agents>=1.4.0
+pydantic>=2
+python-dotenv
+fastapi
+uvicorn[standard]
