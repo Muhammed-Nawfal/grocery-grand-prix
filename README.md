@@ -4,13 +4,21 @@
 
 Built for the H Company Computer Use Hackathon, London, 28 November 2026.
 
-<!-- SCREENSHOTS: replace each line below with an image, e.g. ![Race](docs/screenshots/race.png) -->
-| | |
-|---|---|
-| **The race** | _screenshot: live race lanes, one car per store_ |
-| **Results** | _screenshot: podium, item-by-item comparison_ |
-| **Pit stop** | _screenshot: basket built, waiting for Approve_ |
-| **Incident** | _screenshot: incident panel and the alert in incident.io_ |
+## Screenshots
+
+**The race:** one H agent per supermarket, live in its own lane, with a timing tower and team radio.
+
+![The race in progress](docs/race.png)
+
+**The chequered flag:** every store has finished and collected its prices.
+
+![The race is over](docs/race_results.png)
+
+**Results and pit stop:** the podium, an item-by-item comparison adjusted to equivalent pack sizes, and the approval step before any basket is built.
+
+![Results, podium and pit stop](docs/Podium.png)
+
+<!-- TODO: add an incident screenshot (incident panel and the alert in incident.io), e.g. ![Incident](docs/incident.png) -->
 
 ---
 
